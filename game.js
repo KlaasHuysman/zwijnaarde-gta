@@ -398,7 +398,7 @@ const CAR_COLORS = ['#c0392b', '#2e86c1', '#f1c40f', '#ecf0f1', '#27ae60', '#8e4
 const cars = []; const peds = []; const particles = []; const skids = [];
 function makeCar(x, y, a, opt = {}) {
   if (opt.bus) { const c = makeCar(x, y, a, { color: '#f4f6f6' }); c.bus = true; c.len = 9.5; c.wid = 2.5; c.rad = 1.25; c.label = 'CM-bus'; return c; }
-  const c = { rad: 0.98, x, y, a, vx: 0, vy: 0, steer: 0, hp: 100, color: opt.color || pick(CAR_COLORS), police: !!opt.police, mode: opt.mode || 'parked', driver: opt.driver || null, ai: null, brake: false, siren: 0, burn: 0, len: 4.4, wid: 1.9, id: Math.random() };
+  const c = { rad: 0.98, tone: 0.85 + Math.random() * 0.35, gear: 0, rpm: 0.15, x, y, a, vx: 0, vy: 0, steer: 0, hp: 100, color: opt.color || pick(CAR_COLORS), police: !!opt.police, mode: opt.mode || 'parked', driver: opt.driver || null, ai: null, brake: false, siren: 0, burn: 0, len: 4.4, wid: 1.9, id: Math.random() };
   cars.push(c); return c;
 }
 const player = { x: 0, y: 0, a: 0, vx: 0, vy: 0, car: null, down: 0, walk: 0, money: 0, wanted: 0, wantedHeat: 0, lastSeen: 0, bustT: 0 };
@@ -625,6 +625,100 @@ function ballUpdate(dt) {
     }
   }
   if (hypot(ball.x - PITCH_C[0], ball.y - PITCH_C[1]) > 250) { ball.x = PITCH_C[0]; ball.y = PITCH_C[1]; ball.vx = ball.vy = 0; }
+}
+
+// ======================= spuiterij (P+R Hekers) & vernielzucht-frenzy (fictief) =======================
+const GARAGE = { x: -118, y: -352, cost: 100, busy: 0, cool: 0 };
+const FRENZY = { x: 372, y: 207, active: false, t: 0, need: 20, got: 0, cool: 0, props: [] };
+const REPAINT = ['#c0392b', '#2e86c1', '#f1c40f', '#ecf0f1', '#27ae60', '#8e44ad', '#34495e', '#d35400', '#16a085', '#1c1c1c', '#e84393', '#00cec9'];
+function garageUpdate(dt) {
+  GARAGE.cool -= dt; const c = player.car;
+  if (GARAGE.busy > 0) {
+    GARAGE.busy -= dt; if (c) { c.vx *= 0.7; c.vy *= 0.7; }
+    if (Math.random() < dt * 40) particles.push({ x: GARAGE.x + rand(-3, 3), y: GARAGE.y + rand(-3, 3), vx: rand(-2, 2), vy: rand(-2, 2), t: 0.9, max: 0.9, kind: 'paint', col: pick(REPAINT) });
+    if (GARAGE.busy <= 0 && c) {
+      let col; do { col = pick(REPAINT); } while (col === c.color);
+      c.color = col; c.hp = 100; c.burn = 0; c.police = false;
+      const had = player.wanted; player.wanted = 0; player.lastSeen = 0; player.bustT = 0; GARAGE.cool = 6;
+      big('NIEUWE KLEUR!', col === '#1c1c1c' ? '#ffffff' : col, 2.5);
+      message(had ? 'De politie herkent je auto niet meer: sterren weg!' : 'Auto gespoten en hersteld.', 3); Snd.sfx.cash();
+    }
+    return;
+  }
+  if (!c || GARAGE.cool > 0) return;
+  if (hypot(c.x - GARAGE.x, c.y - GARAGE.y) < 6 && hypot(c.vx, c.vy) < 4) {
+    if (player.money < GARAGE.cost) { message('Spuiten kost € ' + GARAGE.cost + ', je hebt te weinig geld.', 2.5); GARAGE.cool = 4; return; }
+    player.money -= GARAGE.cost; GARAGE.busy = 2.4; Snd.sfx.spray(); message('Even geduld… je auto wordt gespoten (€ ' + GARAGE.cost + ')', 2.4);
+  }
+}
+function startFrenzy() {
+  FRENZY.active = true; FRENZY.t = 75; FRENZY.got = 0; FRENZY.props = []; let guard = 0;
+  while (FRENZY.props.length < 34 && guard++ < 3000) {
+    const id = pick(carGraph.okIds), N = carGraph.nodes[id], d = hypot(N.x - player.x, N.y - player.y);
+    if (d < 25 || d > 260 || !N.n.length) continue;
+    const M = carGraph.nodes[pick(N.n).to], t = Math.random(), x0 = lerp(N.x, M.x, t), y0 = lerp(N.y, M.y, t);
+    const dir = Math.atan2(M.y - N.y, M.x - N.x), side = (Math.random() < 0.5 ? -1 : 1) * rand(0, 2.5);
+    const x = x0 - Math.sin(dir) * side, y = y0 + Math.cos(dir) * side;
+    if (FRENZY.props.some((p) => hypot(p.x - x, p.y - y) < 12) || insideBuilding(x, y)) continue;
+    FRENZY.props.push({ x, y, r: 0.6, type: pick(['cone', 'cone', 'bin', 'bin', 'sign']), hit: false, ht: 0, a: Math.random() * TAU, vx: 0, vy: 0 });
+  }
+  big('VERNIELZUCHT-FRENZY!', '#ff9f1a', 3);
+  message('Ram ' + FRENZY.need + ' verkeerspionnen, vuilnisbakken en borden omver binnen 75 s!', 4); Snd.sfx.frenzy();
+}
+function frenzyUpdate(dt) {
+  FRENZY.cool -= dt;
+  if (!FRENZY.active) { if (FRENZY.cool <= 0 && hypot(player.x - FRENZY.x, player.y - FRENZY.y) < 4) startFrenzy(); return; }
+  FRENZY.t -= dt;
+  for (const p of FRENZY.props) {
+    if (p.hit) { p.ht += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= Math.exp(-2.5 * dt); p.vy *= Math.exp(-2.5 * dt); p.a += dt * 6 * Math.min(1, hypot(p.vx, p.vy) / 4); continue; }
+    let hit = false, hv = null; const pc = player.car;
+    if (pc && hypot(pc.vx, pc.vy) > 2.5) for (const [cx, cy] of carCircles(pc)) if (hypot(cx - p.x, cy - p.y) < pc.rad + p.r) { hit = true; hv = pc; }
+    if (!pc && hypot(player.x - p.x, player.y - p.y) < 0.45 + p.r) { hit = true; hv = player; }
+    if (hit) {
+      p.hit = true; p.vx = hv.vx * 0.7 + rand(-3, 3); p.vy = hv.vy * 0.7 + rand(-3, 3); FRENZY.got++; Snd.sfx.smash();
+      for (let i = 0; i < 6; i++) particles.push({ x: p.x, y: p.y, vx: rand(-5, 5), vy: rand(-5, 5), t: 0.6, max: 0.6, kind: 'paint', col: p.type === 'cone' ? '#ff7f11' : p.type === 'bin' ? '#2e7d32' : '#d32f2f' });
+    }
+  }
+  if (FRENZY.got >= FRENZY.need) {
+    const reward = 1000 + Math.round(Math.max(0, FRENZY.t)) * 20; player.money += reward;
+    FRENZY.active = false; FRENZY.cool = 30; FRENZY.props = [];
+    big('FRENZY VOLTOOID! + € ' + reward, '#7CFC00', 3); Snd.sfx.success(); setTimeout(() => Snd.sfx.cash(), 500);
+  } else if (FRENZY.t <= 0) {
+    FRENZY.active = false; FRENZY.cool = 30; FRENZY.props = []; big('FRENZY MISLUKT', '#ff5555', 2.5); Snd.sfx.fail();
+  }
+}
+function drawGarageFrenzy(c) {
+  // spuiterij: betonnen plaat met gele strepen en een overkapping
+  c.save(); c.translate(GARAGE.x, GARAGE.y);
+  c.fillStyle = 'rgba(0,0,0,0.3)'; c.fillRect(-6.5, -5.2, 14, 11);
+  c.fillStyle = '#5b6066'; c.fillRect(-7, -5.5, 14, 11);
+  c.strokeStyle = '#ffd400'; c.lineWidth = 0.5; c.setLineDash([1.2, 1.2]); c.strokeRect(-6.5, -5, 13, 10); c.setLineDash([]);
+  const on = GARAGE.busy > 0;
+  c.fillStyle = on ? 'rgba(255,255,255,0.35)' : 'rgba(0,184,148,0.25)'; c.fillRect(-5.5, -4, 11, 8);
+  c.font = '3px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('🎨', 0, -0.6);
+  c.font = 'bold 1.5px "Arial Black", Arial, sans-serif'; c.lineWidth = 0.35; c.strokeStyle = '#000'; c.strokeText('SPUITERIJ € ' + GARAGE.cost, 0, 2.4); c.fillStyle = '#fff'; c.fillText('SPUITERIJ € ' + GARAGE.cost, 0, 2.4);
+  c.restore();
+  // frenzy-pickup
+  if (!FRENZY.active && FRENZY.cool <= 0) {
+    const pr = 2.2 + Math.sin(time * 6) * 0.4;
+    c.save(); c.translate(FRENZY.x, FRENZY.y);
+    c.fillStyle = 'rgba(255,60,0,0.25)'; c.beginPath(); c.arc(0, 0, pr + 1.5, 0, TAU); c.fill();
+    c.fillStyle = '#ff3b00'; c.beginPath(); c.arc(0, 0, pr, 0, TAU); c.fill(); c.strokeStyle = '#ffd400'; c.lineWidth = 0.3; c.stroke();
+    c.font = '2.4px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('💥', 0, 0.1);
+    c.font = 'bold 1.4px "Arial Black", Arial, sans-serif'; c.lineWidth = 0.35; c.strokeStyle = '#000'; c.strokeText('FRENZY', 0, pr + 1.6); c.fillStyle = '#ffd400'; c.fillText('FRENZY', 0, pr + 1.6);
+    c.restore();
+  }
+  // props
+  for (const p of FRENZY.props) {
+    if (p.hit && p.ht > 3) continue;
+    c.save(); c.translate(p.x, p.y); c.rotate(p.a); c.globalAlpha = p.hit ? Math.max(0, 1 - p.ht / 3) : 1;
+    c.fillStyle = 'rgba(0,0,0,0.3)'; c.beginPath(); c.arc(0.2, 0.25, 0.65, 0, TAU); c.fill();
+    if (p.type === 'cone') { c.fillStyle = '#ff7f11'; c.beginPath(); c.arc(0, 0, 0.6, 0, TAU); c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 0.15; c.beginPath(); c.arc(0, 0, 0.35, 0, TAU); c.stroke(); }
+    else if (p.type === 'bin') { c.fillStyle = '#2e7d32'; roundRect(c, -0.55, -0.55, 1.1, 1.1, 0.2); c.fill(); c.fillStyle = '#1b5e20'; c.fillRect(-0.55, -0.1, 1.1, 0.2); }
+    else { c.fillStyle = '#d32f2f'; c.beginPath(); for (let i = 0; i < 8; i++) { const a = i * TAU / 8 + TAU / 16; c.lineTo(Math.cos(a) * 0.6, Math.sin(a) * 0.6); } c.closePath(); c.fill(); c.fillStyle = '#fff'; c.fillRect(-0.35, -0.08, 0.7, 0.16); }
+    if (!p.hit && FRENZY.active) { c.globalAlpha = 0.5 + 0.5 * Math.sin(time * 8); c.strokeStyle = '#ffd400'; c.lineWidth = 0.12; c.beginPath(); c.arc(0, 0, 1.0, 0, TAU); c.stroke(); }
+    c.restore();
+  }
 }
 
 // ======================= missies =======================
@@ -859,10 +953,19 @@ function update(dt) {
   for (const s of skids) s.t -= dt; while (skids.length && skids[0].t <= 0) skids.shift();
 
   ballUpdate(dt);
+  garageUpdate(dt); frenzyUpdate(dt);
   missionUpdate(dt);
   // geluid
   { const pc = player.car; let sir = 0; for (const c of cars) if (c.mode === 'police') sir = Math.max(sir, 1 - hypot(c.x - player.x, c.y - player.y) / 160);
-    Snd.update({ inCar: !!pc, bus: !!(pc && pc.bus), speed: pc ? hypot(pc.vx, pc.vy) : 0, throttle: pc ? (K('ArrowUp', 'KeyW') || touch.btn.has('GAS') ? 1 : 0) : 0, skid: playerSkid, siren: clamp(sir, 0, 1), horn: !!pc && K('KeyQ'), t: time });
+    const thrIn = pc ? (K('ArrowUp', 'KeyW') || touch.btn.has('GAS') || (touch.active && touch.jy < -0.3) ? 1 : 0) : 0;
+    if (pc) { // versnellingsbak: toerental per versnelling
+      const GT = pc.bus ? [5, 9.5, 13.5, 17.5] : [7, 12.5, 18, 23.5, 29]; pc.gear = Math.min(pc.gear || 0, GT.length - 1);
+      const sp = Math.abs(pc.vx * Math.cos(pc.a) + pc.vy * Math.sin(pc.a));
+      if (sp > GT[pc.gear] * 0.96 && pc.gear < GT.length - 1) pc.gear++; else if (pc.gear > 0 && sp < GT[pc.gear - 1] * 0.6) pc.gear--;
+      const tgt = Math.max(sp / GT[pc.gear], thrIn ? (sp < 1 ? 0.55 : 0.3) : 0.15);
+      pc.rpm = lerp(pc.rpm || 0.15, Math.min(1.04, tgt), clamp(dt * 7, 0, 1)); }
+    let oth = null, od = 45; for (const c of cars) { if (c === pc) continue; const d = hypot(c.x - player.x, c.y - player.y), v = hypot(c.vx, c.vy); if (d < od && v > 1) { od = d; oth = { d, speed: v, bus: !!c.bus }; } }
+    Snd.update({ inCar: !!pc, bus: !!(pc && pc.bus), speed: pc ? hypot(pc.vx, pc.vy) : 0, throttle: thrIn, rpm: pc ? pc.rpm : 0, gear: pc ? pc.gear : 0, tone: pc ? pc.tone : 1, other: oth, skid: playerSkid, siren: clamp(sir, 0, 1), horn: !!pc && K('KeyQ'), t: time });
     playerSkid = false;
     if (pc && K('KeyQ')) for (const p of peds) if (!p.down && p.ai && hypot(p.x - pc.x, p.y - pc.y) < 12 && Math.random() < dt * 3) p.flee = 3; }
   updateStreetName(dt);
@@ -1018,6 +1121,7 @@ function drawParticles(c) {
     if (q.kind === 'smoke') { c.fillStyle = `rgba(80,80,80,${0.45 * k})`; c.beginPath(); c.arc(q.x, q.y, 0.6 + (1 - k) * 1.6, 0, TAU); c.fill(); }
     else if (q.kind === 'fire') { c.fillStyle = `rgba(255,${Math.round(120 + 100 * k)},30,${0.8 * k})`; c.beginPath(); c.arc(q.x, q.y, 0.4 + (1 - k) * 0.9, 0, TAU); c.fill(); }
     else if (q.kind === 'spark') { c.fillStyle = `rgba(255,230,120,${k})`; c.fillRect(q.x, q.y, 0.25, 0.25); }
+    else if (q.kind === 'paint') { c.globalAlpha = k; c.fillStyle = q.col; c.beginPath(); c.arc(q.x, q.y, 0.35 + (1 - k) * 0.5, 0, TAU); c.fill(); c.globalAlpha = 1; }
     else if (q.kind === 'star') { c.fillStyle = `rgba(255,255,120,${k})`; c.font = 'bold 1px sans-serif'; c.fillText('★', q.x, q.y); }
   }
 }
@@ -1102,7 +1206,7 @@ function render() {
   const hw = VW / 2 / z, hh = VH / 2 / z; const x0 = cx - hw, x1 = cx + hw, y0 = cy - hh, y1 = cy + hh;
   drawGround(c, z);
   // missiedoel
-  drawPitch(c); drawGroundPois(c);
+  drawPitch(c); drawGroundPois(c); drawGarageFrenzy(c);
   const MT = missionTarget();
   if (MT) { const t = MT; const pr = (t.r || 8) + Math.sin(time * 4) * 1.5; c.strokeStyle = '#ffd400'; c.lineWidth = 1.2; c.beginPath(); c.arc(t.x, t.y, pr, 0, TAU); c.stroke(); c.fillStyle = 'rgba(255,212,0,0.18)'; c.fill(); }
   for (const p of peds) drawPed(c, p, false);
@@ -1145,9 +1249,10 @@ function drawHUD(c) {
     txt(c, '→ ' + MT.name, VW / 2, 90 * s, 18 * s, '#fff', 'center');
     txt(c, Math.round(hypot(MT.x - player.x, MT.y - player.y)) + ' m', VW / 2, 112 * s, 15 * s, '#ddd', 'center');
   }
+  if (FRENZY.active) { const y0 = MT ? 140 : 40; txt(c, 'VERNIELZUCHT  ' + FRENZY.got + ' / ' + FRENZY.need, VW / 2, y0 * s, 22 * s, '#ff9f1a', 'center'); txt(c, Math.max(0, Math.ceil(FRENZY.t)) + ' s', VW / 2, (y0 + 26) * s, 20 * s, FRENZY.t < 10 ? '#ff5555' : '#fff', 'center'); }
   txt(c, (Snd.radioOn ? '♪ Radio Zwijnaarde (R)' : '') , VW - 20 * s, 104 * s, 12 * s, 'rgba(255,255,255,0.7)', 'right', false);
   // snelheid
-  if (player.car) { const kmh = Math.round(hypot(player.car.vx, player.car.vy) * 3.6); txt(c, kmh + ' km/u', VW - 20 * s, VH - 30 * s, 26 * s, '#fff', 'right'); const hp = clamp(player.car.hp, 0, 100); c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(VW - 160 * s, VH - 70 * s, 140 * s, 10 * s); c.fillStyle = hp > 50 ? '#2ecc71' : hp > 25 ? '#f39c12' : '#e74c3c'; c.fillRect(VW - 160 * s, VH - 70 * s, 140 * s * hp / 100, 10 * s); }
+  if (player.car) { const kmh = Math.round(hypot(player.car.vx, player.car.vy) * 3.6); txt(c, kmh + ' km/u  ' + (player.car.gear + 1) + 'e', VW - 20 * s, VH - 30 * s, 26 * s, '#fff', 'right'); const hp = clamp(player.car.hp, 0, 100); c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(VW - 160 * s, VH - 70 * s, 140 * s, 10 * s); c.fillStyle = hp > 50 ? '#2ecc71' : hp > 25 ? '#f39c12' : '#e74c3c'; c.fillRect(VW - 160 * s, VH - 70 * s, 140 * s * hp / 100, 10 * s); }
   // straatnaam
   if (streetShown > 0 && streetName) { c.globalAlpha = clamp(streetShown, 0, 1); txt(c, streetName, VW / 2, VH - 60 * s, 30 * s, '#fff', 'center'); c.globalAlpha = 1; }
   // berichten
@@ -1155,7 +1260,7 @@ function drawHUD(c) {
   if (bigT > 0) { bigT -= 1 / 60; c.globalAlpha = clamp(bigT * 2, 0, 1); txt(c, bigText, VW / 2, VH * 0.42, 60 * s, bigCol, 'center'); c.globalAlpha = 1; }
   drawRadar(c, s);
   if (showHelp) {
-    const lines = ['BESTURING', 'Pijltjes / WASD : rijden of lopen', 'Shift : sprinten   Spatie : handrem', 'E of F : in/uit auto (ook kapen)', 'Q : claxon   R : radio   N : geluid', 'M : kaart   P : pauze   H : hulp verbergen'];
+    const lines = ['BESTURING', 'Pijltjes / WASD : rijden of lopen', 'Shift : sprinten   Spatie : handrem', 'E of F : in/uit auto (ook kapen)', 'Q : claxon   R : radio   N : geluid', 'Spuiterij P+R Hekers: € 100, sterren weg', 'M : kaart   P : pauze   H : hulp verbergen'];
     c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(16 * s, 16 * s, 330 * s, (lines.length * 22 + 14) * s);
     lines.forEach((l, i) => txt(c, l, 26 * s, (32 + i * 22) * s, (i ? 13 : 16) * s, i ? '#eee' : '#ffd400', 'left', false));
   }
@@ -1180,6 +1285,9 @@ function drawRadar(c, s) {
   for (const t of ROAD_ORDER) { c.strokeStyle = ROAD_STYLE[t].ai ? '#e8e4d8' : 'rgba(220,210,190,0.5)'; c.lineWidth = Math.max(ROAD_STYLE[t].w, 3); c.stroke(roadPaths[t]); }
   c.strokeStyle = '#c9c3b5'; c.lineWidth = 11; c.stroke(roadPaths.motorway);
   for (const car of cars) if (car.mode === 'police') { c.fillStyle = Math.floor(time * 4) % 2 ? '#ff3030' : '#2f6bff'; c.beginPath(); c.arc(car.x, car.y, 6 / sc * s, 0, TAU); c.fill(); }
+  c.fillStyle = '#00b894'; c.beginPath(); c.arc(GARAGE.x, GARAGE.y, 7 / sc * s, 0, TAU); c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 2 / sc * s; c.stroke();
+  if (!FRENZY.active && FRENZY.cool <= 0) { c.fillStyle = '#ff3b00'; c.beginPath(); c.arc(FRENZY.x, FRENZY.y, 7 / sc * s, 0, TAU); c.fill(); c.stroke(); }
+  c.fillStyle = '#ff9f1a'; for (const p of FRENZY.props) if (!p.hit) { c.beginPath(); c.arc(p.x, p.y, 4 / sc * s, 0, TAU); c.fill(); }
   c.setTransform(DPR, 0, 0, DPR, 0, 0);
   const MT = missionTarget();
   if (MT) {
@@ -1209,6 +1317,7 @@ function drawBigMap(c) {
   const W2S = (x, y) => [ox + x * sc, oy + y * sc];
   const MT = missionTarget();
   for (const k of Object.keys(POIS)) { const p = POIS[k]; const [x, y] = W2S(p.x, p.y); c.fillStyle = p.col; c.beginPath(); c.arc(x, y, 8, 0, TAU); c.fill(); c.font = '10px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(p.icon, x, y + 1); if (sc * 1000 > 450) { c.font = '9px sans-serif'; c.fillStyle = '#fff'; c.textAlign = 'left'; c.fillText(p.name, x + 10, y); } }
+  for (const [o, ic, nm] of [[GARAGE, '🎨', 'Spuiterij (P+R Hekers)'], [FRENZY, '💥', 'Frenzy']]) { const [x, y] = W2S(o.x, o.y); c.fillStyle = '#ff3b00'; c.beginPath(); c.arc(x, y, 9, 0, TAU); c.fill(); c.font = '11px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(ic, x, y + 1); txt(c, nm, x + 12, y, 11, '#fff', 'left'); }
   if (MT) { const [x, y] = W2S(MT.x, MT.y); c.strokeStyle = '#ffd400'; c.lineWidth = 3; c.beginPath(); c.arc(x, y, 12 + Math.sin(time * 5) * 2, 0, TAU); c.stroke(); }
   // straatnamen
   const seen = new Set();
@@ -1233,5 +1342,5 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // debug/test-hook
-window.__zgta = { player, cars, peds, POIS, ball, missionTarget, MISSIONS, GOALS, carGraph, pedGraph, buildings, roads, mission, begin, START, enterCar, keys };
+window.__zgta = { GARAGE, FRENZY, startFrenzy, player, cars, peds, POIS, ball, missionTarget, MISSIONS, GOALS, carGraph, pedGraph, buildings, roads, mission, begin, START, enterCar, keys };
 })();

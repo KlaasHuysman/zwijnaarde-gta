@@ -1,51 +1,115 @@
-/* Zwijnaarde GTA — geluid, volledig gegenereerd met de Web Audio API (geen bestanden). */
+/* Zwijnaarde GTA — geluid, volledig gegenereerd met de Web Audio API (geen bestanden).
+ * Motor: versnellingsbak met toerental, meerdere harmonischen, ontsteking-"puls", rommel,
+ * schakelmomenten, terugslagen bij gas los, banden-/rijgeluid en wind. Plus voorbijrijdend verkeer. */
 window.ZSound = (function () {
   'use strict';
-  let ac = null, master, engG, engO1, engO2, engF, skidG, sirenG, sirenO, hornG, radioG, noiseB;
-  let muted = false, radioOn = true, radioTimer = null, step = 0, nextT = 0;
+  let ac = null, master, noiseB;
+  let eng = null, other = null, road = null, wind = null, skidG, sirenG, sirenO, hornG, radioG;
+  let muted = false, radioOn = true, step = 0, nextT = 0, lastGear = 0, lastThr = 0, popT = 0;
   const VOL = 0.55;
+
+  function makeEngine(dest) {
+    // drie oscillatoren (grondtoon, kwint, sub) -> waveshaper (vervorming) -> laagdoorlaat -> AM-puls -> gain
+    const e = {};
+    e.o1 = ac.createOscillator(); e.o1.type = 'sawtooth';
+    e.o2 = ac.createOscillator(); e.o2.type = 'square';
+    e.o3 = ac.createOscillator(); e.o3.type = 'triangle';
+    const g1 = ac.createGain(), g2 = ac.createGain(), g3 = ac.createGain();
+    g1.gain.value = 0.55; g2.gain.value = 0.22; g3.gain.value = 0.5;
+    e.ws = ac.createWaveShaper(); e.ws.curve = shaperCurve(2.2); e.ws.oversample = '2x';
+    e.lp = ac.createBiquadFilter(); e.lp.type = 'lowpass'; e.lp.Q.value = 2.5;
+    e.peak = ac.createBiquadFilter(); e.peak.type = 'peaking'; e.peak.frequency.value = 180; e.peak.gain.value = 6; e.peak.Q.value = 1.2;
+    e.am = ac.createGain(); e.am.gain.value = 0.75;
+    e.lfo = ac.createOscillator(); e.lfo.type = 'sine'; const lfoG = ac.createGain(); lfoG.gain.value = 0.25;
+    e.lfo.connect(lfoG); lfoG.connect(e.am.gain);
+    e.out = ac.createGain(); e.out.gain.value = 0;
+    // rommel (gefilterde ruis), sterker bij gas
+    const ns = ac.createBufferSource(); ns.buffer = noiseB; ns.loop = true;
+    e.rumbleF = ac.createBiquadFilter(); e.rumbleF.type = 'lowpass'; e.rumbleF.frequency.value = 180;
+    e.rumbleG = ac.createGain(); e.rumbleG.gain.value = 0;
+    ns.connect(e.rumbleF); e.rumbleF.connect(e.rumbleG); e.rumbleG.connect(e.out);
+    e.o1.connect(g1); e.o2.connect(g2); e.o3.connect(g3);
+    g1.connect(e.ws); g2.connect(e.ws); g3.connect(e.ws);
+    e.ws.connect(e.lp); e.lp.connect(e.peak); e.peak.connect(e.am); e.am.connect(e.out); e.out.connect(dest);
+    [e.o1, e.o2, e.o3, e.lfo].forEach((o) => o.start()); ns.start();
+    return e;
+  }
+  function shaperCurve(k) {
+    const n = 1024, c = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.tanh(k * x) / Math.tanh(k); }
+    return c;
+  }
+  function noiseLoop(type, freq, q) {
+    const s = ac.createBufferSource(); s.buffer = noiseB; s.loop = true;
+    const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const g = ac.createGain(); g.gain.value = 0; s.connect(f); f.connect(g); g.connect(master); s.start();
+    return { f, g };
+  }
 
   function init() {
     if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     ac = new AC();
-    master = ac.createGain(); master.gain.value = VOL; master.connect(ac.destination);
-    noiseB = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+    master = ac.createGain(); master.gain.value = VOL;
+    const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
+    master.connect(comp); comp.connect(ac.destination);
+    noiseB = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
     const d = noiseB.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    // motor: zaagtand + blok door een laagdoorlaatfilter
-    engF = ac.createBiquadFilter(); engF.type = 'lowpass'; engF.frequency.value = 500;
-    engG = ac.createGain(); engG.gain.value = 0; engF.connect(engG); engG.connect(master);
-    engO1 = ac.createOscillator(); engO1.type = 'sawtooth'; engO1.connect(engF); engO1.start();
-    engO2 = ac.createOscillator(); engO2.type = 'square'; const g2 = ac.createGain(); g2.gain.value = 0.45; engO2.connect(g2); g2.connect(engF); engO2.start();
-    // piepende banden
-    const ns = ac.createBufferSource(); ns.buffer = noiseB; ns.loop = true;
-    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1900; bp.Q.value = 3;
-    skidG = ac.createGain(); skidG.gain.value = 0; ns.connect(bp); bp.connect(skidG); skidG.connect(master); ns.start();
-    // sirene
+    eng = makeEngine(master);
+    other = makeEngine(master);           // dichtstbijzijnde andere auto
+    road = noiseLoop('bandpass', 400, 0.7); // banden op asfalt
+    wind = noiseLoop('highpass', 2500, 0.5);
+    const sk = noiseLoop('bandpass', 1900, 3); skidG = sk.g;
     sirenO = ac.createOscillator(); sirenO.type = 'triangle'; sirenG = ac.createGain(); sirenG.gain.value = 0;
     sirenO.connect(sirenG); sirenG.connect(master); sirenO.start();
-    // claxon
     const hf = ac.createBiquadFilter(); hf.type = 'lowpass'; hf.frequency.value = 1400;
     hornG = ac.createGain(); hornG.gain.value = 0; hf.connect(hornG); hornG.connect(master);
     for (const f of [392, 494]) { const o = ac.createOscillator(); o.type = 'square'; o.frequency.value = f; o.connect(hf); o.start(); }
-    // radio
     radioG = ac.createGain(); radioG.gain.value = 0; radioG.connect(master);
-    nextT = ac.currentTime + 0.1; radioTimer = setInterval(radioTick, 50);
+    nextT = ac.currentTime + 0.1; setInterval(radioTick, 50);
   }
   const set = (p, v, tc = 0.05) => { if (ac) p.setTargetAtTime(v, ac.currentTime, tc); };
 
+  // s: { inCar, bus, speed, throttle, rpm (0..1), gear, tone, skid, siren, horn, t, other: {d, speed, bus} }
   function update(s) {
     if (!ac) return;
-    const f = (s.bus ? 28 : 38) + s.speed * (s.bus ? 2.2 : 3.4) + (s.throttle > 0 ? 16 : 0);
-    set(engO1.frequency, f, 0.08); set(engO2.frequency, f * 0.502, 0.08);
-    set(engF.frequency, 260 + s.speed * 38 + (s.throttle > 0 ? 450 : 0), 0.1);
-    set(engG.gain, s.inCar ? (s.bus ? 0.15 : 0.1) * (0.55 + Math.min(1, s.speed / 25) * 0.45) : 0, 0.1);
+    // ---- eigen motor ----
+    const tone = s.tone || 1, rpm = s.rpm || 0;
+    const base = s.bus ? (20 + rpm * 85) : (27 + rpm * 165) * tone;
+    set(eng.o1.frequency, base, 0.03); set(eng.o2.frequency, base * 1.5 * 1.003, 0.03); set(eng.o3.frequency, base * 0.5, 0.03);
+    set(eng.lfo.frequency, base * 0.5, 0.03); // ontstekingspuls
+    set(eng.lp.frequency, 220 + rpm * 1400 + s.throttle * 900, 0.06);
+    set(eng.peak.frequency, 120 + rpm * 260, 0.08);
+    set(eng.rumbleG.gain, (0.1 + s.throttle * 0.35) * (s.bus ? 1.5 : 1), 0.08);
+    const load = 0.55 + s.throttle * 0.45;
+    set(eng.out.gain, s.inCar ? (s.bus ? 0.16 : 0.12) * load : 0, 0.08);
+    // schakelen: kort "pfft" + dip
+    if (s.inCar && s.gear !== lastGear) { if (s.gear > lastGear) { noise(0.12, 0.07, 1800); eng.out.gain.setValueAtTime(0.03, ac.currentTime); } lastGear = s.gear; }
+    // terugslag bij gas los op hoge toeren
+    popT -= 1 / 60;
+    if (s.inCar && !s.bus && lastThr > 0 && s.throttle === 0 && rpm > 0.6 && popT <= 0) { pops(); popT = 0.6; }
+    lastThr = s.throttle;
+    // ---- rijgeluid ----
+    const v = s.inCar ? s.speed : 0;
+    set(road.g.gain, Math.min(0.09, v * 0.004), 0.1); set(road.f.frequency, 250 + v * 25, 0.1);
+    set(wind.g.gain, Math.max(0, (v - 12) * 0.003), 0.2);
     set(skidG.gain, s.skid ? 0.1 : 0, 0.04);
+    // ---- ander verkeer (dichtstbijzijnde auto) ----
+    const o = s.other;
+    if (o) {
+      const ob = o.bus ? 22 + o.speed * 3 : 30 + o.speed * 7;
+      set(other.o1.frequency, ob, 0.1); set(other.o2.frequency, ob * 1.5, 0.1); set(other.o3.frequency, ob * 0.5, 0.1); set(other.lfo.frequency, ob * 0.5, 0.1);
+      set(other.lp.frequency, 300 + o.speed * 30, 0.1); set(other.rumbleG.gain, 0.15, 0.2);
+      set(other.out.gain, Math.max(0, 1 - o.d / 45) * 0.06, 0.15);
+    } else set(other.out.gain, 0, 0.2);
+    // ---- sirene, claxon, radio ----
     set(sirenO.frequency, Math.floor(s.t * 1.6) % 2 ? 640 : 860, 0.015);
     set(sirenG.gain, s.siren * 0.07, 0.2);
     set(hornG.gain, s.horn ? 0.11 : 0, 0.015);
-    set(radioG.gain, radioOn && s.inCar ? 0.3 : 0, 0.3);
+    set(radioG.gain, radioOn && s.inCar ? 0.28 : 0, 0.3);
   }
+  function pops() { const n = 2 + (Math.random() * 3 | 0); for (let i = 0; i < n; i++) { noise(0.05, 0.18, 300 + Math.random() * 300, i * 0.07 + Math.random() * 0.03); } }
+
   function blip(freq, dur, type = 'square', vol = 0.15, when = 0, slide = 0) {
     if (!ac) return; const t = ac.currentTime + when;
     const o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, t);
@@ -54,14 +118,14 @@ window.ZSound = (function () {
     o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.05);
   }
   function noise(dur, vol, freq = 800, when = 0, dest) {
-    if (!ac) return; const t = ac.currentTime + when;
+    if (!ac) return; const t = ac.currentTime + Math.max(0, when);
     const s = ac.createBufferSource(); s.buffer = noiseB;
     const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 0.8;
     const g = ac.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    s.connect(f); f.connect(g); g.connect(dest || master); s.start(t); s.stop(t + dur + 0.05);
+    s.connect(f); f.connect(g); g.connect(dest || master); s.start(t, Math.random()); s.stop(t + dur + 0.05);
   }
   const sfx = {
-    crash(v) { noise(0.4, Math.min(0.5, v / 25), 450); blip(90, 0.3, 'sawtooth', Math.min(0.25, v / 40), 0, 40); },
+    crash(v) { noise(0.4, Math.min(0.5, v / 25), 450); noise(0.25, Math.min(0.3, v / 35), 2500, 0.02); blip(90, 0.3, 'sawtooth', Math.min(0.25, v / 40), 0, 40); },
     success() { [523, 659, 784, 1046].forEach((f, i) => blip(f, 0.2, 'square', 0.1, i * 0.11)); },
     fail() { [392, 330, 262].forEach((f, i) => blip(f, 0.32, 'sawtooth', 0.1, i * 0.18)); },
     pickup() { blip(880, 0.08, 'square', 0.1); blip(1320, 0.14, 'square', 0.1, 0.08); },
@@ -72,7 +136,9 @@ window.ZSound = (function () {
     door() { noise(0.07, 0.2, 300); blip(110, 0.07, 'square', 0.08, 0.03); },
     busted() { [440, 415, 392, 370, 349].forEach((f, i) => blip(f, 0.26, 'triangle', 0.14, i * 0.2)); },
     kick() { blip(150, 0.12, 'sine', 0.35, 0, 60); noise(0.05, 0.12, 2200); },
-    step() { noise(0.04, 0.04, 600); },
+    spray() { for (let i = 0; i < 6; i++) noise(0.35, 0.12, 4000 + i * 300, i * 0.25); [392, 523, 659, 784].forEach((f, i) => blip(f, 0.25, 'triangle', 0.1, 1.6 + i * 0.1)); },
+    smash() { noise(0.2, 0.3, 900); noise(0.15, 0.2, 3500, 0.03); blip(220 + Math.random() * 200, 0.15, 'square', 0.08, 0, 80); },
+    frenzy() { [262, 330, 392, 523, 392, 523, 659].forEach((f, i) => blip(f, 0.15, 'sawtooth', 0.11, i * 0.09)); },
   };
   // ---- Radio Zwijnaarde: kleine chiptune-lus ----
   const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);

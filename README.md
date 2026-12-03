@@ -41,7 +41,13 @@ Op een gsm of tablet verschijnen een joystick (links) en knoppen GAS / REM / E (
 - Voetbal: een bal op het A-terrein van VC Zwijnaarde met doelen; trap hem te voet
   of duw hem met je auto (GOAL = + € 50).
 - De CM-bus rijdt mee in het verkeer en kan je zelf besturen.
-- Geluid, live gegenereerd met de Web Audio API: motor, piepende banden, botsingen,
+- Spuiterij op de P+R Hekers (fictief): rij erin met je auto, voor € 100 krijgt hij een
+  nieuwe kleur, wordt hij hersteld en ben je al je politiesterren kwijt.
+- Vernielzucht-frenzy (fictief, rode 💥 aan de parking bij VC Zwijnaarde): ram binnen 75 s
+  20 verkeerspionnen, vuilnisbakken en borden omver die langs de straten verschijnen.
+- Geluid, live gegenereerd met de Web Audio API: motor met 5-versnellingsbak
+  (toerental, schakelen, terugslagen bij gas los, verschillende klank per auto),
+  rij- en windgeruis, voorbijrijdend verkeer, piepende banden, botsingen,
   sirenes, claxon, deuren, missiejingles en Radio Zwijnaarde.
 - Politie met sterrensysteem (★ tot 5), achtervolging over het wegennet, "GEPAKT!".
 - Radar (minimap), straatnaam-banner, schade, rook en remsporen.
