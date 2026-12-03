@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Zwijnaarde GTA</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; overflow: hidden; touch-action: none; }
+  canvas { display: block; }
+  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, rgba(0,0,0,.55), rgba(0,0,0,.9)); color: #fff; cursor: pointer;
+    font-family: "Arial Black", Impact, sans-serif; text-align: center; user-select: none; }
+  #start h1 { font-size: clamp(42px, 9vw, 110px); margin: 0; font-style: italic; letter-spacing: 2px;
+    color: #ffd400; text-shadow: 4px 4px 0 #000, -2px -2px 0 #000; }
+  #start h2 { margin: .2em 0 1.2em; font-size: clamp(14px, 2.4vw, 26px); color: #fff; font-style: italic; }
+  #start p { font-family: Arial, sans-serif; font-size: clamp(12px, 1.7vw, 17px); line-height: 1.6; margin: .2em; color: #ddd; }
+  #start .go { margin-top: 1.4em; font-size: clamp(18px, 3vw, 30px); color: #7CFC00; animation: blink 1s steps(2) infinite; }
+  #start small { position: absolute; bottom: 12px; font-family: Arial, sans-serif; color: #999; font-size: 12px; }
+  @keyframes blink { 50% { opacity: .2; } }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="start">
+  <h1>ZWIJNAARDE</h1>
+  <h2>Zandvoordestraat &rarr; Sint-Vincentiusschool</h2>
+  <p>Pijltjes / WASD: rijden of lopen &nbsp;·&nbsp; E: in/uit auto &nbsp;·&nbsp; Spatie: handrem &nbsp;·&nbsp; Shift: sprinten</p>
+  <p>Q: claxon &nbsp;·&nbsp; R: radio &nbsp;·&nbsp; N: geluid &nbsp;·&nbsp; M: kaart &nbsp;·&nbsp; P: pauze &nbsp;·&nbsp; H: hulp</p>
+  <div class="go">KLIK OF DRUK OP ENTER OM TE STARTEN</div>
+  <small>Kaartdata &copy; OpenStreetMap-bijdragers (ODbL) &middot; fan-project, niet verbonden aan Rockstar Games</small>
+</div>
+<script src="map-data.js"></script>
+<script src="sound.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
