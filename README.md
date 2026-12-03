@@ -18,7 +18,7 @@ of zet GitHub Pages aan op deze repository.
 | M | grote kaart met straatnamen |
 | P / Esc | pauze |
 | Q | claxon (voetgangers springen opzij) |
-| R | Radio Zwijnaarde aan/uit (speelt in de auto) |
+| R | andere zender in de auto: Studio Brussel, Radio 1, MNM, Radio Zwijnaarde (chiptune), uit |
 | N | alle geluid aan/uit |
 | H | hulp tonen/verbergen |
 
@@ -41,6 +41,13 @@ Op een gsm of tablet verschijnen een joystick (links) en knoppen GAS / REM / E (
 - Voetbal: een bal op het A-terrein van VC Zwijnaarde met doelen; trap hem te voet
   of duw hem met je auto (GOAL = + € 50).
 - De CM-bus rijdt mee in het verkeer en kan je zelf besturen.
+- QustomDot (Technologiepark-Zwijnaarde 66) staat op de kaart, met de missie
+  "Quantum-koerier": breng een koffer quantumdots heelhuids naar de school (één harde klap
+  en ze zijn kapot; dubbele beloning).
+- Game over als je omvergereden wordt, als je auto ontploft (30 s nadat hij begint te
+  branden) terwijl je erin zit of ernaast staat, of als de politie je neerschiet.
+- Politie met sterren stapt uit als ze dichtbij is en schiet op je; je gezondheid (♥)
+  herstelt na 5 s zonder treffers. In de auto raken de kogels je auto.
 - Spuiterij op de P+R Hekers (fictief): rij erin met je auto, voor € 100 krijgt hij een
   nieuwe kleur, wordt hij hersteld en ben je al je politiesterren kwijt.
 - Vernielzucht-frenzy (fictief, rode 💥 aan de parking bij VC Zwijnaarde): ram binnen 75 s
@@ -54,7 +61,7 @@ Op een gsm of tablet verschijnen een joystick (links) en knoppen GAS / REM / E (
 
 ## Kaartdata
 
-- Bron: OpenStreetMap-API, bounding box 50.9940–51.0058 N, 3.7040–3.7195 E,
+- Bron: OpenStreetMap-API, bounding box 50.9940–51.0098 N, 3.7040–3.7195 E (incl. Technologiepark),
   opgehaald op 3 december 2026.
 - Omgezet naar meters t.o.v. 50.9999 N / 3.71175 E (equirectangulaire projectie,
   fout < 0,1 % op deze schaal) en vereenvoudigd met Douglas-Peucker
@@ -74,6 +81,10 @@ Op een gsm of tablet verschijnen een joystick (links) en knoppen GAS / REM / E (
 - Dakwerken Jürgen Devreese, Zandvoordestraat 170:
   [dakwerken-devreese.be](http://www.dakwerken-devreese.be/); positie = OSM-adrespunt
   Zandvoordestraat 170.
+- QustomDot, Technologiepark 66: [microled-info.com](https://microled-info.com/qustomdot);
+  positie = OSM-gebouw Technologiepark-Zwijnaarde 66.
+- Radiozenders: openbare mp3-streams van de VRT (icecast.vrtcdn.be). Ze werken via GitHub
+  Pages of lokaal; in sommige omgevingen (bv. een Claude-artifact) blokkeert de browser externe audio.
 - De CM-bus is in het spel een fictieve bus; de route en haltes zijn niet echt.
 - De missieverhalen zijn verzonnen.
 

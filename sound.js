@@ -138,6 +138,9 @@ window.ZSound = (function () {
     kick() { blip(150, 0.12, 'sine', 0.35, 0, 60); noise(0.05, 0.12, 2200); },
     spray() { for (let i = 0; i < 6; i++) noise(0.35, 0.12, 4000 + i * 300, i * 0.25); [392, 523, 659, 784].forEach((f, i) => blip(f, 0.25, 'triangle', 0.1, 1.6 + i * 0.1)); },
     smash() { noise(0.2, 0.3, 900); noise(0.15, 0.2, 3500, 0.03); blip(220 + Math.random() * 200, 0.15, 'square', 0.08, 0, 80); },
+    shot() { noise(0.09, 0.35, 2600); noise(0.18, 0.2, 500, 0.01); blip(110, 0.08, 'square', 0.12, 0, 50); },
+    explosion() { noise(1.6, 0.6, 160); noise(0.8, 0.45, 600, 0.02); noise(0.4, 0.3, 2500, 0.04); blip(60, 1.2, 'sawtooth', 0.35, 0, 25); },
+    gameover() { [392, 370, 349, 330, 311, 294].forEach((f, i) => blip(f, 0.35, 'sawtooth', 0.12, i * 0.22)); blip(98, 1.6, 'triangle', 0.25, 1.4); },
     frenzy() { [262, 330, 392, 523, 392, 523, 659].forEach((f, i) => blip(f, 0.15, 'sawtooth', 0.11, i * 0.09)); },
   };
   // ---- Radio Zwijnaarde: kleine chiptune-lus ----
@@ -167,6 +170,7 @@ window.ZSound = (function () {
     init, update, sfx,
     toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : VOL; return muted; },
     toggleRadio() { radioOn = !radioOn; return radioOn; },
+    setChip(v) { radioOn = !!v; },
     get radioOn() { return radioOn; },
   };
 })();

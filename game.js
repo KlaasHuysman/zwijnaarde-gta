@@ -79,7 +79,7 @@ const roads = [], buildings = [], areas = [], waters = [], rails = [], rivers = 
 })();
 
 // Wereldgrenzen (rond de gebouwen + marge)
-const WORLD = { x0: -640, y0: -620, x1: 780, y1: 820 };
+const WORLD = { x0: -640, y0: -1110, x1: 780, y1: 820 };
 
 // ======================= gebouwen voorbereiden =======================
 const ROOF_COLORS = ['#8c4a3c', '#7a3f35', '#9a5a44', '#5d5f66', '#6b6e74', '#a0674f', '#7d5146', '#585a60', '#93503f'];
@@ -293,6 +293,7 @@ function snapToRoad(x, y, filterName) {
 const POI_DEF = [
   // sleutel, naam, x, y, pictogram, kleur, adres, buiten (geen gebouw)
   ['school', 'Sint-Vincentiusschool', 59.5, -442, '🎒', '#2e86de', 'Hutsepotstraat 27'],
+  ['qustomdot', 'QustomDot', -144, -936, '✨', '#6c5ce7', 'Technologiepark-Zwijnaarde 66'],
   ['dorpsfriet', 'Dorpsfriet', 213, -312, '🍟', '#e1a100', 'Dorpsstraat 36'],
   ['friethuisje', "'t Friethuisje", -132, 416, '🍟', '#d35400', 'Zandvoordestraat 123'],
   ['devreese', 'Dakwerken Jürgen Devreese', -223, 423, '🔨', '#8e3b2f', 'Zandvoordestraat 170'],
@@ -358,6 +359,25 @@ for (const [key, name, x, y, icon, col, addr, outside] of POI_DEF) {
 }
 const START = snapToRoad(141, 250, 'Zandvoordestraat');
 
+const STATIONS = [
+  { name: 'Studio Brussel', url: 'https://icecast.vrtcdn.be/stubru-high.mp3' },
+  { name: 'Radio 1', url: 'https://icecast.vrtcdn.be/radio1-high.mp3' },
+  { name: 'MNM', url: 'https://icecast.vrtcdn.be/mnm-high.mp3' },
+  { name: 'Radio Zwijnaarde (chiptune)', chip: true },
+  { name: 'Radio uit' },
+];
+let station = 0, radioMuted = false, radioPlaying = null;
+const radioEl = new Audio(); radioEl.preload = 'none';
+radioEl.addEventListener('error', () => { if (radioPlaying) message('Stream van ' + STATIONS[station].name + ' is niet bereikbaar.', 2.5); });
+function radioSync() {
+  const st = STATIONS[station], inCar = !!player.car && started;
+  Snd.setChip && Snd.setChip(!!st.chip && inCar);
+  const want = inCar && st.url ? st.url : null;
+  if (want === radioPlaying) return;
+  radioPlaying = want;
+  if (want) { radioEl.src = want; radioEl.volume = 0.5; radioEl.muted = radioMuted; radioEl.play().catch(() => {}); }
+  else { radioEl.pause(); radioEl.removeAttribute('src'); radioEl.load(); }
+}
 const Snd = window.ZSound || { init() {}, update() {}, sfx: new Proxy({}, { get: () => () => {} }), toggleMute() {}, toggleRadio() {} };
 // ======================= canvas & invoer =======================
 const cv = document.getElementById('game'); const ctx = cv.getContext('2d');
@@ -401,7 +421,7 @@ function makeCar(x, y, a, opt = {}) {
   const c = { rad: 0.98, tone: 0.85 + Math.random() * 0.35, gear: 0, rpm: 0.15, x, y, a, vx: 0, vy: 0, steer: 0, hp: 100, color: opt.color || pick(CAR_COLORS), police: !!opt.police, mode: opt.mode || 'parked', driver: opt.driver || null, ai: null, brake: false, siren: 0, burn: 0, len: 4.4, wid: 1.9, id: Math.random() };
   cars.push(c); return c;
 }
-const player = { x: 0, y: 0, a: 0, vx: 0, vy: 0, car: null, down: 0, walk: 0, money: 0, wanted: 0, wantedHeat: 0, lastSeen: 0, bustT: 0 };
+const player = { hp: 100, hitT: 99, x: 0, y: 0, a: 0, vx: 0, vy: 0, car: null, down: 0, walk: 0, money: 0, wanted: 0, wantedHeat: 0, lastSeen: 0, bustT: 0 };
 
 function spawnPlayer() {
   for (const c of cars.slice()) if (c.mode === 'player') c.mode = 'parked';
@@ -463,7 +483,7 @@ function impact(c, v) {
     c.hp -= (v - 6) * 3; if (distToCam(c.x, c.y) < 70) Snd.sfx.crash(v);
     if (c === player.car) { shake = Math.min(1, shake + v / 25); }
     for (let i = 0; i < 4; i++) particles.push({ x: c.x, y: c.y, vx: rand(-3, 3), vy: rand(-3, 3), t: 0.4, max: 0.4, kind: 'spark' });
-    if (c.hp <= 0 && !c.burn) { c.hp = 0; c.burn = 12; if (c === player.car) message('Auto kapot! Stap uit (E).', 3); }
+    if (c.hp <= 0 && !c.burn && !c.burnt) { c.hp = 0; c.burn = 30; if (c === player.car) message('Je auto staat in brand! Stap uit (E) en loop weg, hij ontploft binnen 30 s!', 4); }
   }
 }
 function addSkid(c) {
@@ -516,6 +536,7 @@ function policeUpdate(c, dt) {
   c.siren += dt;
   const tx = player.car ? player.car.x : player.x, ty = player.car ? player.car.y : player.y;
   const d = hypot(tx - c.x, ty - c.y);
+  if (!c.copsOut && d < 22 && hypot(c.vx, c.vy) < 5 && peds.filter((p) => p.cop).length < 6) { copsExit(c); return; }
   const ai = c.ai || (c.ai = { path: null, t: 0, stuck: 0, rev: 0, idx: 0 });
   ai.t -= dt;
   if (ai.t <= 0) { ai.t = 1.2; ai.path = astar(carGraph, carGraph.nearest(c.x, c.y), carGraph.nearest(tx, ty)); ai.idx = 0; }
@@ -540,6 +561,7 @@ function makePed(fromId, toId) {
   const A = pedGraph.nodes[fromId]; p.x = A.x; p.y = A.y; peds.push(p); return p;
 }
 function pedUpdate(p, dt) {
+  if (p.cop) return copUpdate(p, dt);
   if (p.down > 0) {
     p.down -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= Math.exp(-3 * dt); p.vy *= Math.exp(-3 * dt);
     collideCircle(p, 0.35);
@@ -750,8 +772,10 @@ const MISSIONS = [
   { t: 'Dienst met de CM-bus', bus: true, s: [['@bus', 'Stap in de CM-bus'], ['tram', 'Rij met de CM-bus naar de tramhalte Bibliotheek'], ['halte', 'Volgende halte: bushalte Zandvoordestraat'], ['kiosk', 'Eindhalte: de kiosk op het dorpsplein']] },
   { t: 'Voetbaltraining', s: [['vc', 'Ga naar VC Zwijnaarde'], ['@goals', 'Scoor 2 goals op het A-terrein (duw de bal met je auto of trap hem te voet)', 2]] },
 ];
-const mission = { order: [], oi: 0, m: null, step: 0, t: 0, active: false, wait: 7, done: 0, goals0: 0 };
-(function () { const rest = MISSIONS.slice(1).sort(() => Math.random() - 0.5); mission.order = [MISSIONS[0], ...rest]; })();
+const QD_MISSION = { t: 'Quantum-koerier', fragile: true, bonus: 2, s: [['qustomdot', 'Haal bij QustomDot (Technologiepark 66) een koffer quantumdots op voor de wetenschapsles'], ['school', 'Breng de quantumdots naar de Sint-Vincentiusschool. Voorzichtig: bij een harde klap breken ze!']] };
+MISSIONS.push(QD_MISSION);
+const mission = { order: [], oi: 0, qd: null, m: null, step: 0, t: 0, active: false, wait: 7, done: 0, goals0: 0 };
+(function () { const rest = MISSIONS.slice(1).filter((m) => m !== QD_MISSION).sort(() => Math.random() - 0.5); mission.order = [MISSIONS[0], QD_MISSION, ...rest]; })();
 function busCar() { let best = null, bd = Infinity; for (const c of cars) if (c.bus) { const d = hypot(c.x - player.x, c.y - player.y); if (d < bd) { bd = d; best = c; } } return best; }
 function missionTarget() {
   if (!mission.active) return null; const st = mission.m.s[mission.step];
@@ -773,6 +797,13 @@ function startMission() {
 function missionUpdate(dt) {
   if (!mission.active) { mission.wait -= dt; if (mission.wait <= 0) startMission(); return; }
   mission.t -= dt;
+  // breekbare lading (quantumdots): een klap van meer dan 12 schadepunten = kapot
+  if (mission.m.fragile && mission.step >= 1) {
+    const pc = player.car;
+    if (pc) { if (!mission.qd || mission.qd.car !== pc) mission.qd = { car: pc, hp: pc.hp }; else if (pc.hp < mission.qd.hp - 12) {
+      mission.active = false; mission.wait = 4; mission.qd = null; big('KAPOT!', '#ff5555', 2.5); message('De quantumdots zijn gebroken. Probeer opnieuw.', 3); Snd.sfx.fail(); return; } }
+    if (Math.random() < dt * 25) { const h = (time * 140 + Math.random() * 120) % 360; particles.push({ x: player.x + rand(-1.5, 1.5), y: player.y + rand(-1.5, 1.5), vx: rand(-1, 1), vy: rand(-1, 1), t: 1, max: 1, kind: 'paint', col: `hsl(${h},100%,60%)` }); }
+  }
   const st = mission.m.s[mission.step]; let ok = false;
   if (st[0] === '@bus') ok = !!(player.car && player.car.bus);
   else if (st[0] === '@goals') ok = goalsScored - mission.goals0 >= st[2];
@@ -784,11 +815,12 @@ function missionUpdate(dt) {
   if (ok) {
     mission.step++;
     if (mission.step >= mission.m.s.length) {
-      const reward = 300 + Math.round(Math.max(0, mission.t) * 10);
+      const reward = (300 + Math.round(Math.max(0, mission.t) * 10)) * (mission.m.bonus || 1); mission.qd = null;
       player.money += reward; mission.done++; mission.active = false; mission.wait = 4; mission.oi++;
       big('GELUKT!  + € ' + reward, '#7CFC00', 3); message(mission.m.t + ' voltooid.', 3); Snd.sfx.success(); setTimeout(() => Snd.sfx.cash(), 500);
     } else {
       mission.t = stepTime(); mission.goals0 = goalsScored; message(mission.m.s[mission.step][1], 6); Snd.sfx.pickup();
+      if (mission.m.fragile) setTimeout(() => message('Wist je dat? Kleine quantumdots geven blauw licht, grotere rood: de kleur hangt af van hun grootte.', 5), 6500);
     }
   } else if (mission.t <= 0) {
     mission.active = false; mission.wait = 4; big('TE LAAT!', '#ff5555', 2.5); message('Opnieuw proberen…', 3); Snd.sfx.fail();
@@ -816,7 +848,7 @@ function spawnPeds() {
   }
 }
 function spawnPolice() {
-  const want = Math.min(4, player.wanted); const have = cars.filter((c) => c.mode === 'police').length;
+  const want = Math.min(4, player.wanted); const have = cars.filter((c) => c.police && distToCam(c.x, c.y) < 300).length;
   if (have >= want) return;
   for (let g = 0; g < 30; g++) {
     const id = pick(carGraph.okIds); const N = carGraph.nodes[id]; const d = distToCam(N.x, N.y);
@@ -826,6 +858,7 @@ function spawnPolice() {
 }
 
 // ======================= update =======================
+let over = false, overT = 0, overReason = '';
 let paused = false, showMap = false, showHelp = true, started = false, time = 0, helpTouched = false;
 function update(dt) {
   time += dt; wantedCooldown -= dt;
@@ -833,9 +866,11 @@ function update(dt) {
   if (P('KeyP', 'Escape')) paused = !paused;
   if (P('KeyM')) showMap = !showMap;
   if (P('KeyH')) { showHelp = !showHelp; helpTouched = true; }
-  if (P('KeyN')) message(Snd.toggleMute() ? 'Geluid uit' : 'Geluid aan', 1.5);
-  if (P('KeyR')) message(Snd.toggleRadio() ? 'Radio Zwijnaarde aan' : 'Radio uit', 1.5);
+  if (P('KeyN')) { radioMuted = !!Snd.toggleMute(); radioEl.muted = radioMuted; message(radioMuted ? 'Geluid uit' : 'Geluid aan', 1.5); }
+  if (P('KeyR')) { station = (station + 1) % STATIONS.length; message('📻 ' + STATIONS[station].name, 2); }
+  if (over) { overT += dt; if (overT > 1.5 && P('Enter', 'Space', 'KeyE')) location.reload(); pressed.clear(); return; }
   if (paused || !started) { pressed.clear(); return; }
+  player.hitT += dt; if (player.hitT > 5) player.hp = Math.min(100, player.hp + 4 * dt);
 
   // ---- invoer ----
   let up = K('ArrowUp', 'KeyW') ? 1 : 0, dn = K('ArrowDown', 'KeyS') ? 1 : 0, lf = K('ArrowLeft', 'KeyA') ? 1 : 0, rt = K('ArrowRight', 'KeyD') ? 1 : 0;
@@ -879,9 +914,11 @@ function update(dt) {
     if (c.mode === 'traffic') trafficUpdate(c, dt);
     else if (c.mode === 'police') policeUpdate(c, dt);
     else if (c.mode === 'parked' || c.mode === 'loose') { if (hypot(c.vx, c.vy) > 0.05) carPhysics(c, 0, 0, true, dt); }
-    if (c.burn > 0) { c.burn -= dt; if (Math.random() < dt * 25) particles.push({ x: c.x + rand(-1, 1), y: c.y + rand(-1, 1), vx: rand(-1, 1), vy: rand(-1, 1) - 1, t: 1, max: 1, kind: 'fire' }); }
+    if (c.burn > 0) { if (Math.random() < dt * 25) particles.push({ x: c.x + rand(-1, 1), y: c.y + rand(-1, 1), vx: rand(-1, 1), vy: rand(-1, 1) - 1, t: 1, max: 1, kind: 'fire' }); }
     else if (c.hp < 35 && Math.random() < dt * 8) particles.push({ x: c.x + Math.cos(c.a) * 1.8, y: c.y + Math.sin(c.a) * 1.8, vx: rand(-.5, .5), vy: rand(-.5, .5), t: 1.6, max: 1.6, kind: 'smoke' });
   }
+  for (const c of cars.slice()) if (c.burn > 0) { c.burn -= dt; if (c.burn <= 0) explode(c); }
+  if (over) return;
   if (player.car && player.car.burn > 0 && Math.random() < dt * 25) particles.push({ x: player.car.x + rand(-1, 1), y: player.car.y + rand(-1, 1), vx: rand(-1, 1), vy: -1, t: 1, max: 1, kind: 'fire' });
 
   // ---- auto-auto botsingen ----
@@ -922,6 +959,7 @@ function update(dt) {
     }
     if (!player.car && player.down <= 0 && c.mode !== 'player') {
       const dx = player.x - c.x, dy = player.y - c.y, lx = dx * fx + dy * fy, ly = -dx * fy + dy * fx;
+      if (Math.abs(lx) < 2.5 && Math.abs(ly) < 1.25 && v > 5) { gameOver('Je werd omvergereden.'); return; }
       if (Math.abs(lx) < 2.5 && Math.abs(ly) < 1.25) { player.down = 1.6; player.vx = c.vx * 0.5; player.vy = c.vy * 0.5; shake = 0.6; message('Au! Aangereden.', 1.5); }
     }
   }
@@ -937,6 +975,7 @@ function update(dt) {
     // opgepakt?
     let close = false; const mySp = player.car ? hypot(player.car.vx, player.car.vy) : hypot(player.vx, player.vy);
     for (const c of cars) if (c.mode === 'police' && hypot(c.x - player.x, c.y - player.y) < 5.5) close = true;
+    if (!player.car) for (const q of peds) if (q.cop && !q.down && hypot(q.x - player.x, q.y - player.y) < 2.2) close = true;
     if (close && mySp < 1.5) player.bustT += dt; else player.bustT = Math.max(0, player.bustT - dt);
     if (player.bustT > 1.6) busted();
   } else {
@@ -950,8 +989,11 @@ function update(dt) {
 
   // ---- deeltjes ----
   for (let i = particles.length - 1; i >= 0; i--) { const q = particles[i]; q.t -= dt; q.x += q.vx * dt; q.y += q.vy * dt; if (q.t <= 0) particles.splice(i, 1); }
+  for (let i = shots.length - 1; i >= 0; i--) if ((shots[i].t -= dt) <= 0) shots.splice(i, 1);
+  for (let i = blasts.length - 1; i >= 0; i--) if ((blasts[i].t -= dt) <= 0) blasts.splice(i, 1);
   for (const s of skids) s.t -= dt; while (skids.length && skids[0].t <= 0) skids.shift();
 
+  radioSync();
   ballUpdate(dt);
   garageUpdate(dt); frenzyUpdate(dt);
   missionUpdate(dt);
@@ -1001,6 +1043,59 @@ function exitCar() {
     if (!insideBuilding(x, y)) { player.x = x; player.y = y; break; }
   }
   player.vx = player.vy = 0;
+}
+// ======================= game over, explosies, schietende politie =======================
+const shots = [], blasts = [];
+function gameOver(reason) {
+  if (over) return; over = true; overT = 0; overReason = reason; shake = 1; Snd.sfx.gameover();
+  radioEl.pause();
+}
+cv.addEventListener('click', () => { if (over && overT > 1.5) location.reload(); });
+cv.addEventListener('touchend', () => { if (over && overT > 1.5) location.reload(); });
+function explode(c) {
+  c.burn = 0; c.burnt = true; c.hp = 0; c.vx *= 0.2; c.vy *= 0.2; Snd.sfx.explosion();
+  if (distToCam(c.x, c.y) < 120) shake = 1;
+  blasts.push({ x: c.x, y: c.y, t: 0.8 });
+  for (let i = 0; i < 45; i++) { const a = Math.random() * TAU, v = rand(3, 14); particles.push({ x: c.x, y: c.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: rand(0.5, 1.4), max: 1.4, kind: i % 3 ? 'fire' : 'smoke' }); }
+  for (const p of peds) if (!p.down && hypot(p.x - c.x, p.y - c.y) < 7) { p.down = 3.5; const a = Math.atan2(p.y - c.y, p.x - c.x); p.vx = Math.cos(a) * 9; p.vy = Math.sin(a) * 9; }
+  for (const o of cars) if (o !== c && hypot(o.x - c.x, o.y - c.y) < 7) { const a = Math.atan2(o.y - c.y, o.x - c.x); o.vx += Math.cos(a) * 6; o.vy += Math.sin(a) * 6; if (o.mode === 'traffic') { o.mode = 'loose'; o.ai = null; } o.hp -= 45; if (o.hp <= 0 && !o.burn && !o.burnt) { o.hp = 0; o.burn = 30; } }
+  if (player.car === c) gameOver('Je auto is ontploft.');
+  else if (!player.car && hypot(player.x - c.x, player.y - c.y) < 7) gameOver('Je stond te dicht bij een ontploffende auto.');
+}
+function copsExit(c) {
+  c.copsOut = true; c.mode = 'loose'; c.ai = null; c.driver = null; c.vx *= 0.3; c.vy *= 0.3;
+  for (const side of [1, -1]) {
+    const x = c.x - Math.sin(c.a) * 1.9 * side, y = c.y + Math.cos(c.a) * 1.9 * side;
+    peds.push({ cop: true, x, y, a: 0, mode: 'cop', shirt: '#1f3a93', down: 0, vx: 0, vy: 0, walk: 0, cool: rand(0.6, 1.4), ai: null });
+  }
+  message('De politie stapt uit!', 1.5);
+}
+function lineOfSight(x1, y1, x2, y2) {
+  for (let i = 1; i < 6; i++) { const t = i / 6; if (insideBuilding(lerp(x1, x2, t), lerp(y1, y2, t))) return false; }
+  return true;
+}
+function copUpdate(p, dt) {
+  if (p.down > 0) { p.down -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= Math.exp(-3 * dt); p.vy *= Math.exp(-3 * dt); collideCircle(p, 0.35); if (p.down <= 0) p.dead = true; return; }
+  if (player.wanted <= 0) { p.leave = (p.leave || 4) - dt; if (p.leave <= 0) p.dead = true; return; }
+  const dx = player.x - p.x, dy = player.y - p.y, d = hypot(dx, dy);
+  p.a = Math.atan2(dy, dx);
+  const want = d > 10 ? 4.6 : d < 5 ? -1.5 : 0;
+  if (want) { p.x += dx / d * want * dt; p.y += dy / d * want * dt; p.walk += dt * Math.abs(want) * 3; collideCircle(p, 0.35); }
+  p.cool -= dt;
+  if (d < 30 && p.cool <= 0 && lineOfSight(p.x, p.y, player.x, player.y)) {
+    p.cool = rand(0.7, 1.3); Snd.sfx.shot();
+    const sp = player.car ? hypot(player.car.vx, player.car.vy) : hypot(player.vx, player.vy);
+    const hit = Math.random() < clamp(0.7 - d / 45 - sp / 35, 0.08, 0.6);
+    const mx = p.x + Math.cos(p.a) * 0.6, my = p.y + Math.sin(p.a) * 0.6;
+    if (hit) {
+      shots.push({ x1: mx, y1: my, x2: player.x, y2: player.y, t: 0.12 });
+      if (player.car) { const c = player.car; c.hp -= 7; if (c.hp <= 0 && !c.burn && !c.burnt) { c.hp = 0; c.burn = 30; message('Je auto staat in brand! Stap uit (E) en loop weg, hij ontploft binnen 30 s!', 4); } particles.push({ x: c.x, y: c.y, vx: rand(-3, 3), vy: rand(-3, 3), t: 0.3, max: 0.3, kind: 'spark' }); }
+      else { player.hp -= rand(8, 14); player.hitT = 0; shake = Math.min(1, shake + 0.3); if (player.hp <= 0) { player.hp = 0; gameOver('Neergeschoten door de politie.'); } }
+    } else {
+      const off = rand(1.5, 4) * (Math.random() < 0.5 ? -1 : 1);
+      shots.push({ x1: mx, y1: my, x2: player.x - Math.sin(p.a) * off + Math.cos(p.a) * 3, y2: player.y + Math.cos(p.a) * off + Math.sin(p.a) * 3, t: 0.12 });
+    }
+  }
 }
 function busted() {
   player.bustT = 0; player.wanted = 0; const fine = Math.min(player.money, 250); player.money -= fine;
@@ -1081,7 +1176,8 @@ function drawPed(c, p, isPlayer) {
   c.fillStyle = '#2d2d2d'; c.fillRect(sw - 0.12, -0.2, 0.3, 0.13); c.fillRect(-sw - 0.12, 0.07, 0.3, 0.13);
   c.fillStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.ellipse(0.08, 0.1, 0.32, 0.42, 0, 0, TAU); c.fill();
   c.fillStyle = isPlayer ? '#e67e22' : p.shirt; c.beginPath(); c.ellipse(0, 0, 0.26, 0.4, 0, 0, TAU); c.fill();
-  c.fillStyle = isPlayer ? '#3b2418' : '#4a3426'; c.beginPath(); c.arc(0.02, 0, 0.18, 0, TAU); c.fill();
+  c.fillStyle = isPlayer ? '#3b2418' : p.cop ? '#0b1f4d' : '#4a3426'; c.beginPath(); c.arc(0.02, 0, p.cop ? 0.21 : 0.18, 0, TAU); c.fill();
+  if (p.cop) { c.fillStyle = '#111'; c.fillRect(0.12, -0.05, 0.5, 0.1); }
   c.restore();
 }
 function drawTrees(c, x0, y0, x1, y1, H) {
@@ -1214,6 +1310,8 @@ function render() {
   drawBall(c);
   if (!player.car) drawPed(c, player, true);
   drawParticles(c);
+  for (const sh of shots) { c.strokeStyle = `rgba(255,230,120,${sh.t / 0.12})`; c.lineWidth = 0.12; c.beginPath(); c.moveTo(sh.x1, sh.y1); c.lineTo(sh.x2, sh.y2); c.stroke(); }
+  for (const bl of blasts) { const k = 1 - bl.t / 0.8; c.strokeStyle = `rgba(255,${140 + 100 * (1 - k)},40,${1 - k})`; c.lineWidth = 1.2; c.beginPath(); c.arc(bl.x, bl.y, 2 + k * 12, 0, TAU); c.stroke(); c.fillStyle = `rgba(255,200,80,${0.5 * (1 - k)})`; c.fill(); }
   const H = Math.max(hw, hh) * 1.35;
   drawTrees(c, x0 - 10, y0 - 10, x1 + 10, y1 + 10, H);
   drawBuildings(c, x0, y0, x1, y1, H);
@@ -1250,7 +1348,7 @@ function drawHUD(c) {
     txt(c, Math.round(hypot(MT.x - player.x, MT.y - player.y)) + ' m', VW / 2, 112 * s, 15 * s, '#ddd', 'center');
   }
   if (FRENZY.active) { const y0 = MT ? 140 : 40; txt(c, 'VERNIELZUCHT  ' + FRENZY.got + ' / ' + FRENZY.need, VW / 2, y0 * s, 22 * s, '#ff9f1a', 'center'); txt(c, Math.max(0, Math.ceil(FRENZY.t)) + ' s', VW / 2, (y0 + 26) * s, 20 * s, FRENZY.t < 10 ? '#ff5555' : '#fff', 'center'); }
-  txt(c, (Snd.radioOn ? '♪ Radio Zwijnaarde (R)' : '') , VW - 20 * s, 104 * s, 12 * s, 'rgba(255,255,255,0.7)', 'right', false);
+  txt(c, (player.car ? '📻 ' + STATIONS[station].name + '  (R)' : '') , VW - 20 * s, 104 * s, 12 * s, 'rgba(255,255,255,0.7)', 'right', false);
   // snelheid
   if (player.car) { const kmh = Math.round(hypot(player.car.vx, player.car.vy) * 3.6); txt(c, kmh + ' km/u  ' + (player.car.gear + 1) + 'e', VW - 20 * s, VH - 30 * s, 26 * s, '#fff', 'right'); const hp = clamp(player.car.hp, 0, 100); c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(VW - 160 * s, VH - 70 * s, 140 * s, 10 * s); c.fillStyle = hp > 50 ? '#2ecc71' : hp > 25 ? '#f39c12' : '#e74c3c'; c.fillRect(VW - 160 * s, VH - 70 * s, 140 * s * hp / 100, 10 * s); }
   // straatnaam
@@ -1258,13 +1356,22 @@ function drawHUD(c) {
   // berichten
   if (msgT > 0) { msgT -= 1 / 60; c.globalAlpha = clamp(msgT * 2, 0, 1); wrapText(c, msgText, VW / 2, VH * 0.2 + 20 * s, VW * 0.7, 20 * s); c.globalAlpha = 1; }
   if (bigT > 0) { bigT -= 1 / 60; c.globalAlpha = clamp(bigT * 2, 0, 1); txt(c, bigText, VW / 2, VH * 0.42, 60 * s, bigCol, 'center'); c.globalAlpha = 1; }
+  if (!player.car || player.hp < 100) { const w = 140 * s; c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(VW - 20 * s - w, 92 * s, w, 9 * s); c.fillStyle = player.hp > 50 ? '#e74c3c' : '#ff2d2d'; c.fillRect(VW - 20 * s - w, 92 * s, w * Math.max(0, player.hp) / 100, 9 * s); txt(c, '♥', VW - 26 * s - w, 97 * s, 14 * s, '#ff5c5c', 'right', false); }
+  if (player.car && player.car.burn > 0) txt(c, '🔥 Ontploffing over ' + Math.ceil(player.car.burn) + ' s: stap uit (E)!', VW / 2, VH * 0.32, 24 * s, Math.floor(time * 4) % 2 ? '#ff5c00' : '#ffd400', 'center');
   drawRadar(c, s);
   if (showHelp) {
-    const lines = ['BESTURING', 'Pijltjes / WASD : rijden of lopen', 'Shift : sprinten   Spatie : handrem', 'E of F : in/uit auto (ook kapen)', 'Q : claxon   R : radio   N : geluid', 'Spuiterij P+R Hekers: € 100, sterren weg', 'M : kaart   P : pauze   H : hulp verbergen'];
-    c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(16 * s, 16 * s, 330 * s, (lines.length * 22 + 14) * s);
+    const lines = ['BESTURING', 'Pijltjes / WASD : rijden of lopen', 'Shift : sprinten   Spatie : handrem', 'E of F : in/uit auto (ook kapen)', 'Q : claxon   R : zender (StuBru, Radio 1, MNM)   N : geluid', 'Spuiterij P+R Hekers: € 100, sterren weg', 'M : kaart   P : pauze   H : hulp verbergen'];
+    c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(16 * s, 16 * s, 430 * s, (lines.length * 22 + 14) * s);
     lines.forEach((l, i) => txt(c, l, 26 * s, (32 + i * 22) * s, (i ? 13 : 16) * s, i ? '#eee' : '#ffd400', 'left', false));
   }
   if (paused) txt(c, 'PAUZE', VW / 2, VH / 2, 70 * s, '#fff', 'center');
+  if (over) {
+    c.fillStyle = `rgba(60,0,0,${Math.min(0.6, overT * 0.6)})`; c.fillRect(0, 0, VW, VH);
+    txt(c, 'GAME OVER', VW / 2, VH * 0.38, 90 * s, '#ff3030', 'center');
+    txt(c, overReason, VW / 2, VH * 0.5, 26 * s, '#fff', 'center');
+    txt(c, 'Geld: € ' + player.money.toLocaleString('nl-BE') + '   ·   Missies: ' + mission.done, VW / 2, VH * 0.57, 20 * s, '#7CFC00', 'center');
+    if (overT > 1.5) txt(c, 'Druk op Enter (of tik) om opnieuw te beginnen', VW / 2, VH * 0.68, 20 * s, Math.floor(time * 2) % 2 ? '#ffd400' : '#fff', 'center');
+  }
   if (touch.active) { for (const b of touchButtons()) { c.fillStyle = touch.btn.has(b.k) ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.2)'; c.beginPath(); c.arc(b.x, b.y, b.r, 0, TAU); c.fill(); txt(c, b.label, b.x, b.y, b.r * 0.45, '#fff', 'center'); } if (touch.id !== null) { c.strokeStyle = 'rgba(255,255,255,0.4)'; c.lineWidth = 3; c.beginPath(); c.arc(touch.ox, touch.oy, Math.min(VW, VH) * 0.12, 0, TAU); c.stroke(); } }
   txt(c, '© OpenStreetMap-bijdragers', 8, VH - 10, 10, 'rgba(255,255,255,0.7)', 'left', false);
 }
@@ -1342,5 +1449,5 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // debug/test-hook
-window.__zgta = { GARAGE, FRENZY, startFrenzy, player, cars, peds, POIS, ball, missionTarget, MISSIONS, GOALS, carGraph, pedGraph, buildings, roads, mission, begin, START, enterCar, keys };
+window.__zgta = { gameOver, explode, shots, get over() { return over; }, STATIONS, radioEl, QD_MISSION, GARAGE, FRENZY, startFrenzy, player, cars, peds, POIS, ball, missionTarget, MISSIONS, GOALS, carGraph, pedGraph, buildings, roads, mission, begin, START, enterCar, keys };
 })();
